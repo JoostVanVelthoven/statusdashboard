@@ -55,9 +55,12 @@ source for safety-critical or availability-critical decisions.
 
 - Dashboard settings are stored in the browser's `localStorage` under
   `status-monitor-pages`.
+- The latest 100 anonymous usage events are stored locally under
+  `status-monitor-usage-events`.
 - Status data is fetched directly from URLs selected by the user.
-- The project does not include analytics, advertising, user accounts, or an
-  application backend.
+- The default build sends no analytics. Usage events are only forwarded when a
+  deployment explicitly configures an event endpoint or analytics provider;
+  event properties exclude status-page names, URLs, and component IDs.
 - JSON exports contain the configured page names, URLs, API endpoints,
   component IDs, and timestamps.
 - Shared dashboard links contain compressed configuration in the URL fragment.

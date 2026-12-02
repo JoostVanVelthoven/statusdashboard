@@ -1,4 +1,5 @@
 import type { RuntimeStatus, StoredStatusPage } from '../types/status'
+import { trackUsageEvent } from '../services/usageEvents'
 
 type StatusPresentation = {
   label: string
@@ -159,7 +160,13 @@ export function StatusCard({ page, status, onAcknowledgeIncident, onOpenSettings
               href={page.url}
               target="_blank"
               rel="noreferrer"
-              onClick={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation()
+                trackUsageEvent('status_page_source_opened', {
+                  provider: page.provider,
+                  indicator: status.indicator,
+                })
+              }}
               onKeyDown={(event) => event.stopPropagation()}
             >
               Open status page

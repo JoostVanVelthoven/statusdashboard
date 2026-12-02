@@ -10,6 +10,7 @@ import {
 } from './services/shareDashboard'
 import { detectStatusPageProvider } from './services/detectStatusPageProvider'
 import { updateAppBadge } from './services/updateAppBadge'
+import { trackUsageEvent } from './services/usageEvents'
 import { JsonImportExportPage } from './pages/JsonImportExportPage'
 import type { AtlassianIndicator, StoredStatusPage } from './types/status'
 
@@ -138,6 +139,7 @@ export default function App() {
   const dashboardRef = useRef<StatusDashboardHandle | null>(null)
   const processedShareHashesRef = useRef(new Set<string>())
   const activeShareAbortControllerRef = useRef<AbortController | null>(null)
+  const initialPageCountRef = useRef(pages.length)
 
   const isDashboardRoute = location.pathname === '/'
   const effectiveOverallIndicator =
@@ -199,6 +201,7 @@ export default function App() {
     try {
       const shareLink =
         pages.length === 0 ? buildRawDashboardLink() : await buildShareLink(abortController.signal)
+      trackUsageEvent('dashboard_shared', { method: option, monitorCount: pages.length })
 
       if (option === 'copy') {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -267,6 +270,14 @@ export default function App() {
   useEffect(() => {
     pagesRef.current = pages
   }, [pages])
+
+  useEffect(() => {
+    trackUsageEvent('app_opened', { monitorCount: initialPageCountRef.current })
+  }, [])
+
+  useEffect(() => {
+    trackUsageEvent('route_viewed', { route: location.pathname })
+  }, [location.pathname])
 
   useEffect(() => {
     if (!isShareMenuOpen) {
@@ -338,6 +349,10 @@ export default function App() {
 
         if (mergeResult.hasChanges) {
           handlePagesChange(mergeResult.pages)
+          trackUsageEvent('shared_dashboard_imported', {
+            addedCount: mergeResult.addedCount,
+            updatedCount: mergeResult.updatedCount,
+          })
         }
       } catch (error) {
         processedShareHashesRef.current.delete(rawHash)
@@ -452,7 +467,10 @@ export default function App() {
             <button
               type="button"
               className="rounded-md p-2 transition hover:bg-slate-800/70"
-              onClick={() => setRefreshToken((current) => current + 1)}
+              onClick={() => {
+                trackUsageEvent('dashboard_refreshed', { monitorCount: pages.length })
+                setRefreshToken((current) => current + 1)
+              }}
               title="Refresh now"
             >
               ↻
@@ -490,6 +508,7 @@ export default function App() {
             target="_blank"
             rel="noreferrer"
             className="transition hover:text-slate-200"
+            onClick={() => trackUsageEvent('repository_opened')}
           >
             Fork on Github
           </a>

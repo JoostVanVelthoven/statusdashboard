@@ -11,9 +11,12 @@ import type {
   IndicatorByPageId,
 } from '../services/incidentAcknowledgements'
 import { saveStatusPages } from '../services/localStorageStatusPages'
+import { buildDashboardEvents } from '../services/buildDashboardEvents'
 import { summarizeStatusIndicators } from '../services/summarizeStatusIndicators'
+import { trackUsageEvent } from '../services/usageEvents'
 import { createId } from '../utils/createId'
 import { StatusCard } from './StatusCard'
+import { EventTimeline } from './EventTimeline'
 import { StatusPageForm } from './StatusPageForm'
 import type {
   AtlassianIndicator,
@@ -547,6 +550,11 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
         const nextPages: StoredStatusPage[] = [...pages, buildStoredPage(detection, values.name)]
         saveStatusPages(nextPages)
         onPagesChange(nextPages)
+        trackUsageEvent('status_page_added', {
+          provider: detection.provider,
+          selectedComponentCount: detection.availableComponents.length,
+          source: 'manual',
+        })
 
         setIsAddFormModalOpen(false)
         setAddPageDraft(null)
@@ -605,6 +613,10 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
 
         saveStatusPages(nextPages)
         onPagesChange(nextPages)
+        trackUsageEvent('status_page_updated', {
+          provider: detection.provider,
+          selectedComponentCount: monitoredComponentIds.length,
+        })
         setIsEditModalOpen(false)
         setEditingPageId(null)
       } catch (error) {
@@ -632,13 +644,14 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
     const nextPages = pages.filter((page) => page.id !== editingPage.id)
     saveStatusPages(nextPages)
     onPagesChange(nextPages)
+    trackUsageEvent('status_page_deleted', { provider: editingPage.provider })
     setIsEditModalOpen(false)
     setEditingPageId(null)
     setEditFormError(null)
   }, [editingPage, isEditingPage, onPagesChange, pages])
 
   const addPageFromUrl = useCallback(
-    async (url: string) => {
+    async (url: string, source: 'example') => {
       setAddError(null)
       setIsAddingPage(true)
 
@@ -654,6 +667,11 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
 
         saveStatusPages(nextPages)
         onPagesChange(nextPages)
+        trackUsageEvent('status_page_added', {
+          provider: detection.provider,
+          selectedComponentCount: detection.availableComponents.length,
+          source,
+        })
       } catch (error) {
         setAddError(
           error instanceof Error ? error.message : 'Unknown error while adding status page.',
@@ -666,7 +684,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   )
 
   const handleAddExamplePage = useCallback(async (url: string) => {
-    await addPageFromUrl(url)
+    await addPageFromUrl(url, 'example')
   }, [addPageFromUrl])
 
   const handleAddAllExamples = useCallback(async () => {
@@ -692,6 +710,10 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
       const nextPages: StoredStatusPage[] = [...pages, ...newPages]
       saveStatusPages(nextPages)
       onPagesChange(nextPages)
+      trackUsageEvent('status_page_added', {
+        addedCount: newPages.length,
+        source: 'all_examples',
+      })
     } catch (error) {
       setAddError(
         error instanceof Error ? error.message : 'Unknown error while adding example status pages.',
@@ -702,6 +724,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   }, [buildStoredPage, onPagesChange, pages])
 
   const handleQuickAddClick = useCallback(() => {
+    trackUsageEvent('status_page_add_started')
     setAddError(null)
     setUrlModalError(null)
     setAddFormError(null)
@@ -715,6 +738,10 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   }, [])
 
   const handleCardClick = useCallback((pageId: string) => {
+    const page = pages.find((candidate) => candidate.id === pageId)
+    trackUsageEvent('status_page_settings_opened', {
+      provider: page?.provider ?? 'unknown',
+    })
     setAddError(null)
     setEditFormError(null)
     setIsUrlModalOpen(false)
@@ -726,7 +753,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
     setComponentSearch('')
     setEditingPageId(pageId)
     setIsEditModalOpen(true)
-  }, [])
+  }, [pages])
 
   useImperativeHandle(ref, () => ({
     openAddPageDialog: handleQuickAddClick,
@@ -859,6 +886,10 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
       statusByPageId,
     ],
   )
+  const dashboardEvents = useMemo(
+    () => buildDashboardEvents(pages, statusByPageId),
+    [pages, statusByPageId],
+  )
 
   return (
     <main className="status-dashboard-shell mx-auto w-full max-w-[1480px] px-4 py-4 sm:px-6 sm:py-6 md:px-8 md:py-8">
@@ -955,6 +986,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
       ) : (
         <>
           <section className="status-dashboard-grid">{cards}</section>
+          <EventTimeline events={dashboardEvents} />
           {addError ? <p className="mt-6 text-sm text-rose-300">{addError}</p> : null}
         </>
       )}

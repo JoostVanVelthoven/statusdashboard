@@ -5,6 +5,7 @@ import {
   parseStatusSettingsImport,
 } from '../services/localStorageStatusPages'
 import type { StoredStatusPage } from '../types/status'
+import { trackUsageEvent } from '../services/usageEvents'
 
 type JsonImportExportPageProps = {
   pages: StoredStatusPage[]
@@ -20,6 +21,7 @@ export function JsonImportExportPage({ pages, onPagesChange }: JsonImportExportP
   const exportJson = useMemo(() => formatStatusSettingsExport(pages), [pages])
 
   const handleDownloadExport = () => {
+    trackUsageEvent('settings_exported', { monitorCount: pages.length })
     const fileName = `status-monitor-settings-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`
     const blob = new Blob([exportJson], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -31,6 +33,7 @@ export function JsonImportExportPage({ pages, onPagesChange }: JsonImportExportP
   }
 
   const handleResetToCurrentState = () => {
+    trackUsageEvent('settings_reset', { monitorCount: pages.length })
     setJsonText(exportJson)
     setErrorMessage(null)
     setSuccessMessage('Textarea reloaded with current settings state.')
@@ -46,6 +49,7 @@ export function JsonImportExportPage({ pages, onPagesChange }: JsonImportExportP
       const formatted = formatStatusSettingsExport(nextPages)
 
       onPagesChange(nextPages)
+      trackUsageEvent('settings_imported', { monitorCount: nextPages.length })
       setJsonText(formatted)
       setSuccessMessage(
         `Saved. ${nextPages.length} status page${nextPages.length === 1 ? '' : 's'} loaded.`,
