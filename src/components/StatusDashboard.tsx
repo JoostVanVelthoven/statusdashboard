@@ -13,7 +13,7 @@ import type {
 import { saveStatusPages } from '../services/localStorageStatusPages'
 import { buildDashboardEvents } from '../services/buildDashboardEvents'
 import { summarizeStatusIndicators } from '../services/summarizeStatusIndicators'
-import { trackUsageEvent } from '../services/usageEvents'
+import { getUsageErrorReason, trackUsageEvent } from '../services/usageEvents'
 import { createId } from '../utils/createId'
 import { StatusCard } from './StatusCard'
 import { EventTimeline } from './EventTimeline'
@@ -137,6 +137,28 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   const hasFilteredSelection = filteredComponents.some((component) =>
     selectedComponentIds.includes(component.id),
   )
+
+  useEffect(() => {
+    if (!isEditModalOpen || normalizedComponentSearch.length === 0) {
+      return
+    }
+
+    const searchEventId = window.setTimeout(() => {
+      trackUsageEvent('status_page_components_searched', {
+        resultCount: filteredComponents.length,
+        componentCount: availableComponents.length,
+      })
+    }, 600)
+
+    return () => {
+      window.clearTimeout(searchEventId)
+    }
+  }, [
+    availableComponents.length,
+    filteredComponents.length,
+    isEditModalOpen,
+    normalizedComponentSearch,
+  ])
 
   const pollStatuses = useCallback(async () => {
     if (!navigator.onLine) {
@@ -481,7 +503,11 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   }, [isEditingPage])
 
   const prepareAddFormFromUrl = useCallback(
-    async (url: string, setError: (message: string | null) => void) => {
+    async (
+      url: string,
+      source: 'dialog' | 'quick',
+      setError: (message: string | null) => void,
+    ) => {
       if (isPreparingAddFlow) {
         return
       }
@@ -489,6 +515,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
       setError(null)
       setAddError(null)
       setIsPreparingAddFlow(true)
+      trackUsageEvent('status_page_url_submitted', { source })
 
       try {
         const detection = await detectStatusPageProvider(url)
@@ -499,11 +526,21 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
         }
 
         const initialName = detection.name?.trim() || new URL(detection.baseUrl).hostname
+        trackUsageEvent('status_page_url_validated', {
+          source,
+          provider: detection.provider,
+          componentCount: detection.availableComponents.length,
+        })
         setAddPageDraft({ detection, initialName })
         setIsUrlModalOpen(false)
         setAddFormError(null)
         setIsAddFormModalOpen(true)
       } catch (error) {
+        trackUsageEvent('status_page_add_failed', {
+          source,
+          stage: 'url_validation',
+          reason: getUsageErrorReason(error),
+        })
         setError(error instanceof Error ? error.message : 'Unknown error while validating URL.')
       } finally {
         setIsPreparingAddFlow(false)
@@ -515,7 +552,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   const handleUrlDraftSubmit = useCallback(
     async (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault()
-      await prepareAddFormFromUrl(urlDraft, setUrlModalError)
+      await prepareAddFormFromUrl(urlDraft, 'dialog', setUrlModalError)
     },
     [prepareAddFormFromUrl, urlDraft],
   )
@@ -523,7 +560,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   const handleQuickUrlSubmit = useCallback(
     async (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault()
-      await prepareAddFormFromUrl(quickUrlDraft, setAddError)
+      await prepareAddFormFromUrl(quickUrlDraft, 'quick', setAddError)
     },
     [prepareAddFormFromUrl, quickUrlDraft],
   )
@@ -561,6 +598,11 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
         setUrlDraft('https://')
         setQuickUrlDraft('https://')
       } catch (error) {
+        trackUsageEvent('status_page_add_failed', {
+          source: 'manual',
+          stage: 'save',
+          reason: getUsageErrorReason(error),
+        })
         setAddFormError(
           error instanceof Error ? error.message : 'Unknown error while adding status page.',
         )
@@ -620,6 +662,10 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
         setIsEditModalOpen(false)
         setEditingPageId(null)
       } catch (error) {
+        trackUsageEvent('status_page_update_failed', {
+          provider: editingPage.provider,
+          reason: getUsageErrorReason(error),
+        })
         setEditFormError(
           error instanceof Error ? error.message : 'Unknown error while saving status page.',
         )
@@ -638,6 +684,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
     const shouldDelete = window.confirm('Delete this status page?')
 
     if (!shouldDelete) {
+      trackUsageEvent('status_page_delete_cancelled', { provider: editingPage.provider })
       return
     }
 
@@ -673,6 +720,11 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
           source,
         })
       } catch (error) {
+        trackUsageEvent('status_page_add_failed', {
+          source,
+          stage: 'example',
+          reason: getUsageErrorReason(error),
+        })
         setAddError(
           error instanceof Error ? error.message : 'Unknown error while adding status page.',
         )
@@ -684,10 +736,12 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   )
 
   const handleAddExamplePage = useCallback(async (url: string) => {
+    trackUsageEvent('status_page_add_started', { source: 'example' })
     await addPageFromUrl(url, 'example')
   }, [addPageFromUrl])
 
   const handleAddAllExamples = useCallback(async () => {
+    trackUsageEvent('status_page_add_started', { source: 'all_examples' })
     setAddError(null)
     setIsAddingPage(true)
 
@@ -715,6 +769,11 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
         source: 'all_examples',
       })
     } catch (error) {
+      trackUsageEvent('status_page_add_failed', {
+        source: 'all_examples',
+        stage: 'example',
+        reason: getUsageErrorReason(error),
+      })
       setAddError(
         error instanceof Error ? error.message : 'Unknown error while adding example status pages.',
       )
@@ -724,7 +783,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   }, [buildStoredPage, onPagesChange, pages])
 
   const handleQuickAddClick = useCallback(() => {
-    trackUsageEvent('status_page_add_started')
+    trackUsageEvent('status_page_add_started', { source: 'dialog' })
     setAddError(null)
     setUrlModalError(null)
     setAddFormError(null)
@@ -760,26 +819,36 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
   }), [handleQuickAddClick])
 
   const handleToggleComponentSelection = useCallback((componentId: string) => {
-    setSelectedComponentIds((previous) =>
-      previous.includes(componentId)
-        ? previous.filter((value) => value !== componentId)
-        : [...previous, componentId],
-    )
-  }, [])
+    const isRemoving = selectedComponentIds.includes(componentId)
+    const next = isRemoving
+      ? selectedComponentIds.filter((value) => value !== componentId)
+      : [...selectedComponentIds, componentId]
+    setSelectedComponentIds(next)
+    trackUsageEvent('status_page_component_selection_changed', {
+      method: 'single',
+      action: isRemoving ? 'deselect' : 'select',
+      selectedCount: next.length,
+    })
+  }, [selectedComponentIds])
 
   const handleSelectFilteredComponents = useCallback(() => {
     if (filteredComponents.length === 0) {
       return
     }
 
-    setSelectedComponentIds((previous) => {
-      const merged = new Set(previous)
-      filteredComponents.forEach((component) => {
-        merged.add(component.id)
-      })
-      return [...merged]
+    const merged = new Set(selectedComponentIds)
+    filteredComponents.forEach((component) => {
+      merged.add(component.id)
     })
-  }, [filteredComponents])
+    const next = [...merged]
+    setSelectedComponentIds(next)
+    trackUsageEvent('status_page_component_selection_changed', {
+      method: 'visible',
+      action: 'select',
+      affectedCount: next.length - selectedComponentIds.length,
+      selectedCount: next.length,
+    })
+  }, [filteredComponents, selectedComponentIds])
 
   const handleDeselectFilteredComponents = useCallback(() => {
     if (filteredComponents.length === 0) {
@@ -787,8 +856,15 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
     }
 
     const filteredIds = new Set(filteredComponents.map((component) => component.id))
-    setSelectedComponentIds((previous) => previous.filter((value) => !filteredIds.has(value)))
-  }, [filteredComponents])
+    const next = selectedComponentIds.filter((value) => !filteredIds.has(value))
+    setSelectedComponentIds(next)
+    trackUsageEvent('status_page_component_selection_changed', {
+      method: 'visible',
+      action: 'deselect',
+      affectedCount: selectedComponentIds.length - next.length,
+      selectedCount: next.length,
+    })
+  }, [filteredComponents, selectedComponentIds])
 
   const handleAcknowledgeIncident = useCallback(
     (pageId: string) => {
@@ -813,6 +889,7 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
           acknowledgedIndicatorsRef.current,
         ),
       )
+      trackUsageEvent('incident_acknowledged', { indicator })
     },
     [onOverallIndicatorChange],
   )
@@ -846,6 +923,11 @@ export const StatusDashboard = forwardRef<StatusDashboardHandle, StatusDashboard
 
       saveStatusPages(nextPages)
       onPagesChange(nextPages)
+      trackUsageEvent('status_page_reordered', {
+        fromPosition: fromIndex + 1,
+        toPosition: targetIndex + 1,
+        monitorCount: pages.length,
+      })
       setDraggedPageId(null)
     },
     [draggedPageId, onPagesChange, pages],

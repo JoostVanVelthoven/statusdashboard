@@ -10,7 +10,7 @@ import {
 } from './services/shareDashboard'
 import { detectStatusPageProvider } from './services/detectStatusPageProvider'
 import { updateAppBadge } from './services/updateAppBadge'
-import { trackUsageEvent } from './services/usageEvents'
+import { getUsageErrorReason, trackUsageEvent } from './services/usageEvents'
 import { JsonImportExportPage } from './pages/JsonImportExportPage'
 import type { AtlassianIndicator, StoredStatusPage } from './types/status'
 
@@ -197,19 +197,25 @@ export default function App() {
     activeShareAbortControllerRef.current?.abort()
     const abortController = new AbortController()
     activeShareAbortControllerRef.current = abortController
+    trackUsageEvent('dashboard_share_started', { method: option, monitorCount: pages.length })
+
+    const trackShared = () => {
+      trackUsageEvent('dashboard_shared', { method: option, monitorCount: pages.length })
+    }
 
     try {
       const shareLink =
         pages.length === 0 ? buildRawDashboardLink() : await buildShareLink(abortController.signal)
-      trackUsageEvent('dashboard_shared', { method: option, monitorCount: pages.length })
 
       if (option === 'copy') {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           await navigator.clipboard.writeText(shareLink)
+          trackShared()
           return
         }
 
         window.prompt('Copy this dashboard share link:', shareLink)
+        trackShared()
         return
       }
 
@@ -223,22 +229,26 @@ export default function App() {
             text: shareText,
             url: shareLink,
           })
+          trackShared()
           return
         }
 
         window.prompt('Native share is not supported here. Copy this link:', shareLink)
+        trackShared()
         return
       }
 
       if (option === 'email') {
         const mailtoUrl = `mailto:?subject=${encodeURIComponent('Shared Status Dashboard')}&body=${encodeURIComponent(shareText)}`
         window.location.href = mailtoUrl
+        trackShared()
         return
       }
 
       if (option === 'whatsapp') {
         const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`
         window.open(whatsappUrl, '_blank', 'noopener,noreferrer')
+        trackShared()
         return
       }
 
@@ -248,10 +258,17 @@ export default function App() {
 
       window.open('slack://open', '_blank', 'noopener,noreferrer')
       window.open('https://app.slack.com/client', '_blank', 'noopener,noreferrer')
+      trackShared()
     } catch (error) {
       if (abortController.signal.aborted) {
         return
       }
+
+      const reason = getUsageErrorReason(error)
+      trackUsageEvent(
+        reason === 'cancelled' ? 'dashboard_share_cancelled' : 'dashboard_share_failed',
+        { method: option, reason },
+      )
 
       console.error('[App] share dashboard failed', error)
     } finally {
@@ -360,6 +377,9 @@ export default function App() {
           return
         }
         shouldClearHash = true
+        trackUsageEvent('shared_dashboard_import_failed', {
+          reason: getUsageErrorReason(error),
+        })
         console.error('[App] invalid or failed dashboard share hash', error)
       } finally {
         if (shouldClearHash) {
@@ -433,7 +453,13 @@ export default function App() {
               <button
                 type="button"
                 className="rounded-md border border-slate-600 px-3 py-2 text-sm font-semibold text-slate-200 transition hover:border-slate-400 hover:bg-slate-800/70"
-                onClick={() => setIsShareMenuOpen((current) => !current)}
+                onClick={() => setIsShareMenuOpen((current) => {
+                  const next = !current
+                  if (next) {
+                    trackUsageEvent('dashboard_share_menu_opened', { monitorCount: pages.length })
+                  }
+                  return next
+                })}
                 title="Share dashboard"
                 aria-haspopup="menu"
                 aria-expanded={isShareMenuOpen}

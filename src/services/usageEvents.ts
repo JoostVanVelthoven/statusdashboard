@@ -10,17 +10,32 @@ export type UsageEventName =
   | 'app_opened'
   | 'route_viewed'
   | 'dashboard_refreshed'
+  | 'dashboard_share_menu_opened'
+  | 'dashboard_share_started'
   | 'dashboard_shared'
+  | 'dashboard_share_cancelled'
+  | 'dashboard_share_failed'
   | 'status_page_add_started'
+  | 'status_page_url_submitted'
+  | 'status_page_url_validated'
   | 'status_page_added'
+  | 'status_page_add_failed'
   | 'status_page_settings_opened'
   | 'status_page_updated'
+  | 'status_page_update_failed'
   | 'status_page_deleted'
+  | 'status_page_delete_cancelled'
+  | 'status_page_components_searched'
+  | 'status_page_component_selection_changed'
+  | 'status_page_reordered'
+  | 'incident_acknowledged'
   | 'status_page_source_opened'
   | 'shared_dashboard_imported'
+  | 'shared_dashboard_import_failed'
   | 'event_source_opened'
   | 'settings_exported'
   | 'settings_imported'
+  | 'settings_import_failed'
   | 'settings_reset'
   | 'repository_opened'
 
@@ -54,6 +69,44 @@ const pendingEvents: UsageEvent[] = []
 let scheduledResult: FetchLaterResult | null = null
 let scheduledController: AbortController | null = null
 const recentEventTimes = new Map<string, number>()
+
+export type UsageErrorReason =
+  | 'cancelled'
+  | 'duplicate'
+  | 'network'
+  | 'unsupported_or_invalid'
+  | 'unknown'
+
+export function getUsageErrorReason(error: unknown): UsageErrorReason {
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return 'cancelled'
+  }
+
+  const message = error instanceof Error ? error.message.toLowerCase() : ''
+
+  if (message.includes('already') || message.includes('duplicate')) {
+    return 'duplicate'
+  }
+
+  if (
+    message.includes('network') ||
+    message.includes('fetch') ||
+    message.includes('timeout') ||
+    message.includes('offline')
+  ) {
+    return 'network'
+  }
+
+  if (
+    message.includes('invalid') ||
+    message.includes('unsupported') ||
+    message.includes('select at least')
+  ) {
+    return 'unsupported_or_invalid'
+  }
+
+  return 'unknown'
+}
 
 function readStoredEvents(): UsageEvent[] {
   try {

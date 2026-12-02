@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  getUsageErrorReason,
   getStoredUsageEvents,
   trackUsageEvent,
   USAGE_EVENT_DOM_NAME,
@@ -35,5 +36,34 @@ describe('usageEvents', () => {
     )
 
     window.removeEventListener(USAGE_EVENT_DOM_NAME, listener)
+  })
+
+  it('stores outcome events without sensitive status-page details', () => {
+    trackUsageEvent('status_page_add_failed', {
+      source: 'quick',
+      stage: 'url_validation',
+      reason: 'unsupported_or_invalid',
+    })
+
+    expect(getStoredUsageEvents()[0]).toEqual(
+      expect.objectContaining({
+        event: 'status_page_add_failed',
+        properties: {
+          source: 'quick',
+          stage: 'url_validation',
+          reason: 'unsupported_or_invalid',
+        },
+      }),
+    )
+  })
+
+  it.each([
+    [new DOMException('Cancelled', 'AbortError'), 'cancelled'],
+    [new Error('This status page is already in the list.'), 'duplicate'],
+    [new Error('Network request failed'), 'network'],
+    [new Error('Unsupported status page'), 'unsupported_or_invalid'],
+    [new Error('Something else happened'), 'unknown'],
+  ])('classifies errors without recording their messages', (error, expectedReason) => {
+    expect(getUsageErrorReason(error)).toBe(expectedReason)
   })
 })

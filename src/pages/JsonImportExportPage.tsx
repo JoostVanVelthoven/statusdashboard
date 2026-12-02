@@ -5,7 +5,7 @@ import {
   parseStatusSettingsImport,
 } from '../services/localStorageStatusPages'
 import type { StoredStatusPage } from '../types/status'
-import { trackUsageEvent } from '../services/usageEvents'
+import { getUsageErrorReason, trackUsageEvent } from '../services/usageEvents'
 
 type JsonImportExportPageProps = {
   pages: StoredStatusPage[]
@@ -55,6 +55,7 @@ export function JsonImportExportPage({ pages, onPagesChange }: JsonImportExportP
         `Saved. ${nextPages.length} status page${nextPages.length === 1 ? '' : 's'} loaded.`,
       )
     } catch (error) {
+      trackUsageEvent('settings_import_failed', { reason: getUsageErrorReason(error) })
       setErrorMessage(error instanceof Error ? error.message : 'Save failed.')
     } finally {
       setIsSaving(false)

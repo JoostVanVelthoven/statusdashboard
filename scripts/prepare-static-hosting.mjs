@@ -6,3 +6,22 @@ for (const route of ['settings', 'settings-json']) {
   await mkdir(directory, { recursive: true })
   await writeFile(new URL('index.html', directory), html)
 }
+
+const workerDirectory = new URL('../dist/server/', import.meta.url)
+await mkdir(workerDirectory, { recursive: true })
+await writeFile(
+  new URL('index.js', workerDirectory),
+  `export default {
+  async fetch(request, env) {
+    const response = await env.ASSETS.fetch(request)
+
+    if (response.status !== 404 || request.method !== 'GET') {
+      return response
+    }
+
+    const indexUrl = new URL('/index.html', request.url)
+    return env.ASSETS.fetch(new Request(indexUrl, request))
+  },
+}
+`,
+)
